@@ -44,8 +44,21 @@ The included `render.yaml` creates a free Node web service, checks `/api/health`
 
 ## Ingest a reading
 
+Set `OCEANLENS_INGEST_TOKEN` to a long, random secret in the server environment
+(in Render, use the service's Environment settings). Ingestion is disabled with
+HTTP 503 when no token is configured. Both sensor and satellite submissions
+require `Authorization: Bearer <token>`; missing or incorrect tokens receive 401.
+Keep this key in your device or pipeline's secret store. Never put it in frontend
+JavaScript, URLs, commits, or a browser's local storage.
+
+For local development, set `$env:OCEANLENS_INGEST_TOKEN` before starting the server
+and use the same environment value in the client below. JSON bodies are limited
+to 64 KiB; coordinates must be numeric and within latitude/longitude bounds.
+The dashboard and public observation reads remain accessible without this key.
+
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/oceanlens/sensors `
+  -Headers @{ Authorization = "Bearer $env:OCEANLENS_INGEST_TOKEN" } `
   -ContentType "application/json" `
   -Body '{
     "sensor_id": "your-real-sensor-id",
@@ -82,7 +95,14 @@ Depth results appear only when a selected platform provides a real profile; surf
 
 Public IOOS and OOI glider profiles activate real depth views when selected. Direct OOI M2M access for fixed and cabled arrays requires OOI API credentials.
 
-NOAA NDBC stations and their latest reported water temperature, air temperature, wind, waves, and pressure are live public observations. Click the live-status pill to request an immediate refresh.
+NOAA NDBC stations and their latest reported water temperature, air temperature, wind, waves, and pressure are live public observations. Click the live-status pill to request a refresh. Concurrent manual refreshes share one request, and subsequent refreshes reuse its result for 60 seconds.
+
+## Security checks
+
+Run `npm run check` and `npm test`. Tests use an isolated local server and mocked
+upstream feeds; they do not submit readings to the live service. The ingestion
+key protects writes, not access to the dashboard or the visibility of its HTML
+and JavaScript.
 
 ## Data retention
 

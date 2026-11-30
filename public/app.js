@@ -1,3 +1,5 @@
+import { escapeHtml, recordFields } from "./html.js";
+
 const $ = (selector) => document.querySelector(selector);
 
 const places = {
@@ -126,7 +128,7 @@ function drawMap() {
         iconAnchor: nearby || selected ? [7, 7] : [5, 5]
       })
     });
-    marker.bindTooltip(`<strong>${platform.name}</strong><br>${platform.type} · ${platform.provider}<br>Depth capability: ${platform.maxDepthM.toLocaleString()} m`);
+    marker.bindTooltip(`<strong>${escapeHtml(platform.name)}</strong><br>${escapeHtml(platform.type)} · ${escapeHtml(platform.provider)}<br>Depth capability: ${platform.maxDepthM.toLocaleString()} m`);
     const live = platform.live && platform.measurements;
     const quality = platformQuality(platform);
     const measurementRows = live ? [
@@ -143,16 +145,16 @@ function drawMap() {
     ].filter(([, value]) => value != null) : [];
     marker.bindPopup(`
       <div class="platform-popup">
-        <span class="type">${platform.type}</span>
-        <h3>${platform.name}</h3>
+        <span class="type">${escapeHtml(platform.type)}</span>
+        <h3>${escapeHtml(platform.name)}</h3>
         <dl>
-          <dt>Provider</dt><dd>${platform.provider}</dd>
+          <dt>Provider</dt><dd>${escapeHtml(platform.provider)}</dd>
           <dt>Position</dt><dd>${platform.latitude.toFixed(2)}°, ${platform.longitude.toFixed(2)}°</dd>
           <dt>Depth</dt><dd>${platform.maxDepthM ? `${platform.maxDepthM.toLocaleString()} m capability` : "Surface platform"}</dd>
-          <dt>Status</dt><dd>${platform.status}</dd>
+          <dt>Status</dt><dd>${escapeHtml(platform.status)}</dd>
           ${nearbyReading ? `<dt>Distance</dt><dd>${nearbyReading.distanceKm.toLocaleString()} km from prior search point</dd>` : ""}
         </dl>
-        ${live ? `<div class="live-reading"><strong>${platform.status === "live" ? "LIVE" : "STALE"} ${platform.network || platform.provider} OBSERVATION</strong><dl>${measurementRows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}</dl></div>` : ""}
+        ${live ? `<div class="live-reading"><strong>${platform.status === "live" ? "LIVE" : "STALE"} ${escapeHtml(platform.network || platform.provider)} OBSERVATION</strong><dl>${measurementRows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl></div>` : ""}
         <span class="quality-badge ${quality.className}">${quality.label}</span>
         <div class="selected-note">This platform is now the analysis location.</div>
       </div>`);
@@ -182,7 +184,7 @@ function drawMap() {
       bubblingMouseEvents: false,
       icon: L.divIcon({
         className: "",
-        html: `<div class="anomaly-marker ${outlier.severity}"></div>`,
+        html: `<div class="anomaly-marker ${escapeHtml(outlier.severity)}"></div>`,
         iconSize: [markerSize, markerSize],
         iconAnchor: [markerSize / 2, markerSize / 2]
       })
@@ -190,12 +192,12 @@ function drawMap() {
     marker.bindPopup(`
       <div class="platform-popup anomaly-popup">
         <span class="severity">${outlier.severity.toUpperCase()} REGIONAL OUTLIER</span>
-        <h3>Regional ${outlier.metric.toLowerCase()} outlier detected</h3>
-        <p><strong>${outlier.value} ${outlier.unit}</strong></p>
-        <p>Robust anomaly score ${Math.abs(outlier.zScore).toFixed(1)}; the reading is ${outlier.direction === "high" ? "above" : "below"} the regional median of ${outlier.regionalMedian} ${outlier.unit}.</p>
-        <p>${outlier.comparison}.</p>
+        <h3>Regional ${escapeHtml(outlier.metric.toLowerCase())} outlier detected</h3>
+        <p><strong>${outlier.value} ${escapeHtml(outlier.unit)}</strong></p>
+        <p>Robust anomaly score ${Math.abs(outlier.zScore).toFixed(1)}; the reading is ${outlier.direction === "high" ? "above" : "below"} the regional median of ${outlier.regionalMedian} ${escapeHtml(outlier.unit)}.</p>
+        <p>${escapeHtml(outlier.comparison)}.</p>
         <div id="outlierHistory${outlierIndex}" class="outlier-history"><strong>Station history</strong><p>Loading this station's own history…</p></div>
-        <p><strong>${outlier.name}</strong><br>${new Date(outlier.observedAt).toLocaleString()} · ${outlier.provider}</p>
+        <p><strong>${escapeHtml(outlier.name)}</strong><br>${new Date(outlier.observedAt).toLocaleString()} · ${escapeHtml(outlier.provider)}</p>
         <p class="anomaly-caveat">This is a real surface-observation outlier, not a confirmed hazard or deep-water anomaly.</p>
       </div>`);
     marker.on("popupopen", async () => {
@@ -207,8 +209,8 @@ function drawMap() {
         container.classList.toggle("agrees", Boolean(history.available && history.unusual));
         container.classList.toggle("differs", Boolean(history.available && !history.unusual));
         container.innerHTML = history.available
-          ? `<strong>${history.unusual ? "Both tests agree" : "Regional outlier only"}</strong><p>${history.message}</p><p>${history.latest} ${outlier.unit} vs station average ${history.average} ${outlier.unit} · ${history.sampleCount} readings</p>`
-          : `<strong>Station-history comparison unavailable</strong><p>${history.message}</p>`;
+          ? `<strong>${history.unusual ? "Both tests agree" : "Regional outlier only"}</strong><p>${escapeHtml(history.message)}</p><p>${history.latest} ${escapeHtml(outlier.unit)} vs station average ${history.average} ${escapeHtml(outlier.unit)} · ${history.sampleCount} readings</p>`
+          : `<strong>Station-history comparison unavailable</strong><p>${escapeHtml(history.message)}</p>`;
         container.dataset.loaded = "true";
       } catch {
         container.innerHTML = "<strong>Station-history comparison unavailable</strong><p>The historical feed could not be loaded.</p>";
@@ -232,7 +234,7 @@ function drawMap() {
   }).addTo(selection);
   L.marker([state.center.lat, state.center.lon], {
     icon: L.divIcon({ className: "", html: '<div class="search-marker"></div>', iconSize: [22,22], iconAnchor: [11,11] })
-  }).bindTooltip(`<strong>${state.center.name}</strong><br>Selected analysis point`).addTo(selection);
+  }).bindTooltip(`<strong>${escapeHtml(state.center.name)}</strong><br>Selected analysis point`).addTo(selection);
   const radius = Number($("#radiusSelect").value);
   const zoom = radius <= 500 ? 5 : radius <= 1200 ? 4 : radius <= 2500 ? 3 : 2;
   state.map.flyTo([state.center.lat, state.center.lon], zoom, { duration: .65 });
@@ -317,7 +319,7 @@ function renderTimeSeries(series) {
     canvas.before(empty);
   }
   empty.style.display = series.available ? "none" : "grid";
-  empty.innerHTML = `<div><strong>No real time series available</strong>${series.message}</div>`;
+  empty.innerHTML = `<div><strong>No real time series available</strong>${escapeHtml(series.message)}</div>`;
   drawChart();
 }
 
@@ -373,7 +375,7 @@ function renderDepthProfile(profile) {
   finding.classList.remove("skeleton");
   if (!profile.available) {
     $("#depthCanvas").style.display = "none";
-    finding.innerHTML = `<div class="unavailable-state"><div><strong>No real depth profile available</strong>${profile.message}<br><br>Connect: ${profile.requiredSources.join(", ")}.</div></div>`;
+    finding.innerHTML = `<div class="unavailable-state"><div><strong>No real depth profile available</strong>${escapeHtml(profile.message)}<br><br>Connect: ${escapeHtml(profile.requiredSources.join(", "))}.</div></div>`;
     $("#methodList").innerHTML = "";
     return;
   }
@@ -381,16 +383,16 @@ function renderDepthProfile(profile) {
   finding.innerHTML = `
     <span class="depth-number">${profile.anomaly.depthM.toLocaleString()} m</span>
     <h3>${profile.anomaly.severity === "watch" ? "Within-profile departure detected" : "No strong within-profile departure"}</h3>
-    <p>${profile.anomaly.plainLanguage}</p>
+    <p>${escapeHtml(profile.anomaly.plainLanguage)}</p>
     <details>
       <summary>What does this mean?</summary>
-      <ul>${profile.anomaly.measurements.map((item) => `<li>${item}</li>`).join("")}</ul>
-      <p><strong>Possible explanations:</strong> ${profile.anomaly.possibleInterpretations.join("; ")}.</p>
-      <p class="anomaly-caveat">${profile.anomaly.notConfirmed}</p>
+      <ul>${profile.anomaly.measurements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+      <p><strong>Possible explanations:</strong> ${escapeHtml(profile.anomaly.possibleInterpretations.join("; "))}.</p>
+      <p class="anomaly-caveat">${escapeHtml(profile.anomaly.notConfirmed)}</p>
     </details>`;
   $("#methodList").innerHTML = profile.methods.map((method) => `
     <div class="method ${method.available ? "" : "unavailable"}">
-      <strong>${method.name}</strong><span>${method.range}</span><small>${method.role}</small>
+      <strong>${escapeHtml(method.name)}</strong><span>${escapeHtml(method.range)}</span><small>${escapeHtml(method.role)}</small>
     </div>`).join("");
   drawDepthProfile();
 }
@@ -410,27 +412,27 @@ function renderLocationInsights(insights) {
   }).format(new Date(insights.generatedAt));
   $("#analysisTitle").textContent = insights.location.name;
   if (!insights.available) {
-    primary.innerHTML = `<div class="unavailable-state"><div><strong>No evidence-based analysis available</strong>${insights.message}</div></div>`;
+    primary.innerHTML = `<div class="unavailable-state"><div><strong>No evidence-based analysis available</strong>${escapeHtml(insights.message)}</div></div>`;
     $("#patternList").innerHTML = "";
     return;
   }
   primary.innerHTML = `
     <div class="alert-row">
-      <span class="severity">${insights.primary.severity.toUpperCase()}</span>
+      <span class="severity">${escapeHtml(insights.primary.severity.toUpperCase())}</span>
       <span class="zscore">OBSERVED</span>
     </div>
-    <h3>${insights.primary.title}</h3>
-    <p class="baseline-label">${insights.primary.baseline || "Observation comparison"}</p>
-    <p>${insights.primary.plainLanguage}</p>
+    <h3>${escapeHtml(insights.primary.title)}</h3>
+    <p class="baseline-label">${escapeHtml(insights.primary.baseline || "Observation comparison")}</p>
+    <p>${escapeHtml(insights.primary.plainLanguage)}</p>
     <div class="anomaly-explainer">
       <h4>${insights.primary.flagged ? "WHY IT WAS FLAGGED" : "CURRENT OBSERVATIONS"}</h4>
-      <ul>${insights.primary.measurements.map((item) => `<li>${item}</li>`).join("")}</ul>
-      <p class="anomaly-caveat">${insights.primary.notConfirmed}</p>
+      <ul>${insights.primary.measurements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+      <p class="anomaly-caveat">${escapeHtml(insights.primary.notConfirmed)}</p>
     </div>`;
   $("#patternList").innerHTML = insights.patterns.map((pattern) => `
     <div class="pattern">
-      <div class="pattern-top"><span>${pattern.title}</span></div>
-      <p>${pattern.description}</p>
+      <div class="pattern-top"><span>${escapeHtml(pattern.title)}</span></div>
+      <p>${escapeHtml(pattern.description)}</p>
     </div>`).join("");
 }
 
@@ -446,23 +448,12 @@ function renderPlatforms(result) {
   $("#stationList").innerHTML = gap + shown.map((platform) => {
     const quality = platformQuality(platform);
     return `
-    <button class="station platform" type="button" data-platform-id="${platform.id}">
+    <button class="station platform" type="button" data-platform-id="${escapeHtml(platform.id)}">
       <span class="platform-icon">${platform.type === "argo" ? "↕" : platform.type === "glider" ? "➤" : "●"}</span>
-      <strong>${platform.name}</strong><span class="station-status">${platform.type}</span>
-      <small>${platform.provider} · ${platform.distanceKm.toLocaleString()} km away${platform.maxDepthM ? ` · ${platform.maxDepthM}m` : ""}<br><span class="quality-badge ${quality.className}">${quality.label}</span></small>
+      <strong>${escapeHtml(platform.name)}</strong><span class="station-status">${escapeHtml(platform.type)}</span>
+      <small>${escapeHtml(platform.provider)} · ${platform.distanceKm.toLocaleString()} km away${platform.maxDepthM ? ` · ${platform.maxDepthM}m` : ""}<br><span class="quality-badge ${quality.className}">${quality.label}</span></small>
     </button>`;
   }).join("");
-}
-
-function recordFields(record, fields) {
-  if (!record) return '<p class="missing">No real record available.</p>';
-  return `<dl>${fields.map(([key, label, formatter]) => {
-    const value = record[key];
-    const display = value === null || value === undefined
-      ? '<span class="missing">not reported</span>'
-      : formatter ? formatter(value) : String(value);
-    return `<dt>${label}</dt><dd>${display}</dd>`;
-  }).join("")}</dl>`;
 }
 
 function renderPointData(data) {
@@ -504,11 +495,11 @@ function renderPointData(data) {
         ["time_difference_hours", "Time difference", (value) => `${value} hours`],
         ["spatial_difference_km", "Spatial difference", (value) => `${value} km`]
       ])
-    : `<p class="missing">${data.notice}</p><p>${data.counts.sensor_records} sensor records and ${data.counts.satellite_records} analytical scenes in the search window.</p><p>A valid pair must be within ${data.query.matchRadiusKm} km and ${data.query.matchHours} hours.</p>`;
+    : `<p class="missing">${escapeHtml(data.notice)}</p><p>${data.counts.sensor_records} sensor records and ${data.counts.satellite_records} analytical scenes in the search window.</p><p>A valid pair must be within ${data.query.matchRadiusKm} km and ${data.query.matchHours} hours.</p>`;
 }
 
 function unavailableFeature(message) {
-  return `<p class="feature-missing">${message}</p>`;
+  return `<p class="feature-missing">${escapeHtml(message)}</p>`;
 }
 
 function renderAiSuite(ai) {
@@ -523,33 +514,33 @@ function renderAiSuite(ai) {
     ? `<strong>${ai.pattern_finder.matched_pair_count} matched pairs</strong><ul class="feature-list">${ai.pattern_finder.patterns.map((pattern) => `<li>${pattern.name}: ${pattern.available ? `r = ${pattern.correlation} (${pattern.sample_count} samples)` : "insufficient evidence"}</li>`).join("")}</ul>`
     : unavailableFeature(ai.pattern_finder.message);
   $("#depthPredictor").innerHTML = ai.depth_predictor.available
-    ? `<span class="score">${ai.depth_predictor.estimated_depth_meters} m</span><p>R² ${ai.depth_predictor.r_squared} from ${ai.depth_predictor.sample_count} real matches.</p><p>${ai.depth_predictor.warning}</p>`
+    ? `<span class="score">${ai.depth_predictor.estimated_depth_meters} m</span><p>R² ${ai.depth_predictor.r_squared} from ${ai.depth_predictor.sample_count} real matches.</p><p>${escapeHtml(ai.depth_predictor.warning)}</p>`
     : unavailableFeature(`${ai.depth_predictor.message} Current evidence: ${ai.depth_predictor.sample_count}/${ai.depth_predictor.required}.`);
   $("#anomalyAlerts").innerHTML = ai.anomaly_alerts.available
-    ? `<strong>${ai.anomaly_alerts.alert ? "Statistical alert detected" : "No statistical alert"}</strong><p class="baseline-label">${ai.anomaly_alerts.baseline}</p><p>${ai.anomaly_alerts.message}</p>`
+    ? `<strong>${ai.anomaly_alerts.alert ? "Statistical alert detected" : "No statistical alert"}</strong><p class="baseline-label">${escapeHtml(ai.anomaly_alerts.baseline)}</p><p>${escapeHtml(ai.anomaly_alerts.message)}</p>`
     : unavailableFeature(ai.anomaly_alerts.message);
   $("#satelliteConfidence").innerHTML = ai.satellite_confidence.available
-    ? `<span class="score">${ai.satellite_confidence.score}%</span><ul class="feature-list">${ai.satellite_confidence.factors.map((factor) => `<li>${factor.name}: ${factor.score}% — ${factor.reason}</li>`).join("")}</ul>`
+    ? `<span class="score">${ai.satellite_confidence.score}%</span><ul class="feature-list">${ai.satellite_confidence.factors.map((factor) => `<li>${escapeHtml(factor.name)}: ${factor.score}% — ${escapeHtml(factor.reason)}</li>`).join("")}</ul>`
     : unavailableFeature(ai.satellite_confidence.message);
   $("#trendDashboard").innerHTML = ai.trends.available
-    ? `${ai.trends.series.map((trend) => `<div class="trend-row"><span>${trend.metric}</span><strong>${trend.current} ${trend.unit}</strong><span>recent avg ${trend.average}</span></div>`).join("")}<p class="feature-missing">Unavailable: ${ai.trends.unavailable.join(", ")}.</p>`
+    ? `${ai.trends.series.map((trend) => `<div class="trend-row"><span>${escapeHtml(trend.metric)}</span><strong>${trend.current} ${escapeHtml(trend.unit)}</strong><span>recent avg ${trend.average}</span></div>`).join("")}<p class="feature-missing">Unavailable: ${escapeHtml(ai.trends.unavailable.join(", "))}.</p>`
     : unavailableFeature("Select a live station with real historical observations.");
 }
 
 function sceneSummary(layer) {
   if (!layer.available || !layer.scene) return unavailableFeature("No recent scene found.");
   const scene = layer.scene;
-  return `<strong>${scene.product_type}</strong>
+  return `<strong>${escapeHtml(scene.product_type)}</strong>
     <p>${new Date(scene.acquired_at).toLocaleString()}${Number.isFinite(scene.cloud_cover) ? ` · ${scene.cloud_cover.toFixed(1)}% cloud` : ""}</p>
     <p class="baseline-label">Potential uses after imagery processing</p>
-    <ul class="capability-list">${layer.can_assess.map((item) => `<li>${item}</li>`).join("")}</ul>
-    <p class="feature-missing">${layer.limitation}</p>`;
+    <ul class="capability-list">${layer.can_assess.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+    <p class="feature-missing">${escapeHtml(layer.limitation)}</p>`;
 }
 
 function renderLayerStrategy(strategy) {
   const selected = strategy.decision.selected;
   $("#strategyDecision").textContent = selected.toUpperCase();
-  $("#strategySummary").innerHTML = `<span class="strategy-choice">${selected}</span><p>${strategy.decision.reason}</p><p class="feature-missing">Catalogue recommendation only; satellite pixels and spectral bands have not been analyzed.</p><p>Underwater sensors remain authoritative below the surface.</p>`;
+  $("#strategySummary").innerHTML = `<span class="strategy-choice">${selected}</span><p>${escapeHtml(strategy.decision.reason)}</p><p class="feature-missing">Catalogue recommendation only; satellite pixels and spectral bands have not been analyzed.</p><p>Underwater sensors remain authoritative below the surface.</p>`;
   $("#opticalStrategy").innerHTML = sceneSummary(strategy.optical);
   $("#sarStrategy").innerHTML = sceneSummary(strategy.sar);
   const sensorLayer = strategy.underwater;
@@ -559,9 +550,9 @@ function renderLayerStrategy(strategy) {
       ? "UNDERWATER SENSOR"
       : "SENSOR PLATFORM";
   $("#underwaterStrategy").innerHTML = sensorLayer.available
-    ? `<strong>Source: ${sensorLayer.source}</strong>
+    ? `<strong>Source: ${escapeHtml(sensorLayer.source)}</strong>
        <p>Depth profile: ${sensorLayer.depth_profile_available ? `available to ${sensorLayer.max_depth_m.toFixed(1)} m` : "unavailable"}</p>
-       <p>${sensorLayer.role}</p>`
+       <p>${escapeHtml(sensorLayer.role)}</p>`
     : unavailableFeature(sensorLayer.role);
 }
 
@@ -706,7 +697,7 @@ async function init() {
     await Promise.all([explore(state.center), loadAnomalyMap()]);
     await updateLiveStatus();
   } catch (error) {
-    console.error(error); $("#primaryInsight").innerHTML = `<h3>Unable to load data</h3><p>${error.message}</p>`;
+    console.error(error); $("#primaryInsight").innerHTML = `<h3>Unable to load data</h3><p>${escapeHtml(error.message)}</p>`;
   }
 }
 
