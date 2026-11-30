@@ -12,3 +12,5 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: OCEANLENS_INGEST_TOKEN
+        generateValue: true
