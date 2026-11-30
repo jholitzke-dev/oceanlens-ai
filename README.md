@@ -10,7 +10,7 @@ The free service can take several seconds to wake after a period of inactivity.
 
 ## Run it
 
-Requires Node.js 22.5 or newer.
+Requires Node.js 24.13 or newer within the Node.js 24 release line.
 
 ```powershell
 npm start
@@ -103,6 +103,63 @@ Run `npm run check` and `npm test`. Tests use an isolated local server and mocke
 upstream feeds; they do not submit readings to the live service. The ingestion
 key protects writes, not access to the dashboard or the visibility of its HTML
 and JavaScript.
+
+## Encrypted device submissions (prototype)
+
+The optional device path uses HPKE with ML-KEM-768, HKDF-SHA256, and AES-256-GCM.
+It uses the `hpke` Node package and Python `cryptography`, rather than a custom
+cryptographic construction. The post-quantum HPKE extensions and Node Web Crypto
+APIs used here are still evolving. This is an interoperability prototype, not a
+cryptographic audit or FIPS validation.
+
+An operator must configure a separate `OCEANLENS_PQ_SEED` environment secret:
+32 cryptographically random bytes encoded as standard base64. Keep it independent
+of `OCEANLENS_INGEST_TOKEN`. A Render Blueprint can generate it internally with
+`generateValue: true`; no seed value belongs in source control. It deterministically
+recovers the same recipient key on restart. Rotating this seed changes the public
+key, so devices must receive a newly pinned recipient descriptor.
+
+After configuration, `GET /api/device-encryption-key` returns only the public
+descriptor. Verify its fingerprint through a trusted administrative channel and
+provision that descriptor onto devices as a local JSON file. The Python client
+does not fetch or silently replace a pinned key. Merely downloading it over
+ordinary HTTPS is not independent post-quantum server authentication.
+
+Install `device/requirements.txt` in a device-side Python environment, configure
+`OCEANLENS_INGEST_TOKEN` there, then run:
+
+```text
+python device/submit.py --server https://oceanlens-ai.onrender.com --key-file recipient.json --reading reading.json
+```
+
+Use `--target satellites` for satellite submissions. The client encrypts the
+credential and observation together and sends them over HTTPS. It refuses
+redirects and never prints a token or decrypted observation. The server returns
+an acknowledgement, not the submitted reading. The encrypted plaintext limit is
+32 KiB, including its metadata. Devices need clocks accurate to within five minutes.
+
+Set `OCEANLENS_REQUIRE_ENCRYPTED_INGEST=true` to reject the older sensor and satellite
+submission paths. Until this is set, authenticated legacy submissions remain
+available for migration; enabling the optional receiver alone does not require
+devices to use it. Missing or invalid encryption configuration fails closed on
+the encrypted path. The public dashboard and upstream public feeds are unaffected.
+
+Scope and limits:
+
+- Readings are decrypted inside the app for processing and remain visible through
+  the public dashboard and observation APIs, by design.
+- This does not encrypt browser storage, downloaded exports, server memory,
+  upstream NOAA/IOOS feeds, or Render's HTTPS layer with post-quantum algorithms.
+- Replay markers are bounded and held in one process for the validity window.
+  Restarts or multiple replicas require a shared durable replay store before
+  using this for consequential ingestion. It does not provide per-device identity
+  or per-device key revocation; the existing credential is shared.
+- Static recipient keys do not provide forward secrecy if the recipient seed is
+  later compromised. Establish a rotation and recovery policy before production.
+
+`npm test` includes Python-to-Node interoperability checks. Install the Python
+requirements first; set `OCEANLENS_TEST_PYTHON` if the executable is not `python3`.
+The tests generate temporary in-memory test keys, never production keys.
 
 ## Data retention
 
