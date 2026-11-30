@@ -1,7 +1,8 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { extname, join } from "node:path";
+import { HttpError, requireIngestToken, readJsonBody, validateObservation, publicFilePath } from "./security.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const publicDir = join(root, "public");
@@ -27,6 +28,22 @@ const IOOS_GLIDER_DATASETS = [
 const sensorRecords = new Map();
 const satelliteRecords = new Map();
 const imageryStrategyCache = new Map();
+let manualSyncPromise = null;
+let manualSyncCompletedAt = 0;
+
+async function refreshLiveFeeds() {
+  if (manualSyncPromise) return manualSyncPromise;
+  if (Date.now() - manualSyncCompletedAt < 60_000) {
+    return { noaaNdbc: ndbcSync, ioosGliders: ioosSync, ooi: ooiSync };
+  }
+  manualSyncPromise = Promise.all([syncNdbc(), syncIoos()])
+    .then(([noaaNdbc, ioosGliders]) => ({ noaaNdbc, ioosGliders, ooi: ooiSync }))
+    .finally(() => {
+      manualSyncCompletedAt = Date.now();
+      manualSyncPromise = null;
+    });
+  return manualSyncPromise;
+}
 
 function nullableNumber(value) {
   if (value === null || value === undefined || value === "") return null;
@@ -226,6 +243,7 @@ async function buildImageryStrategy(latitude, longitude, selectedPlatform = null
       sar: sarResult.status === "rejected" ? sarResult.reason.message : null
     }
   };
+  if (imageryStrategyCache.size >= 256) imageryStrategyCache.delete(imageryStrategyCache.keys().next().value);
   imageryStrategyCache.set(cacheKey, { cachedAt: Date.now(), value });
   return value;
 }
@@ -1227,15 +1245,6 @@ function getOverview() {
   };
 }
 
-async function readBody(req) {
-  let body = "";
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 1_000_000) throw new Error("Payload too large");
-  }
-  return JSON.parse(body || "{}");
-}
-
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/health") {
     return json(res, 200, {
@@ -1377,7 +1386,9 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && url.pathname === "/api/oceanlens/sensors") {
     try {
-      const input = await readBody(req);
+      requireIngestToken(req);
+      const input = await readJsonBody(req);
+      validateObservation(input, false);
       if (!input.sensor_id || input.latitude === undefined || input.longitude === undefined || !input.timestamp) {
         return json(res, 400, { error: "sensor_id, latitude, longitude, and timestamp are required" });
       }
@@ -1385,12 +1396,14 @@ async function handleApi(req, res, url) {
       upsertSensorRecord(record);
       return json(res, 201, record);
     } catch (error) {
-      return json(res, 400, { error: error.message });
+      return json(res, error.status || 400, { error: error.message });
     }
   }
   if (req.method === "POST" && url.pathname === "/api/oceanlens/satellites") {
     try {
-      const input = await readBody(req);
+      requireIngestToken(req);
+      const input = await readJsonBody(req);
+      validateObservation(input, true);
       if (!input.satellite_source || !input.image_date || input.latitude === undefined || input.longitude === undefined) {
         return json(res, 400, { error: "satellite_source, image_date, latitude, and longitude are required" });
       }
@@ -1399,7 +1412,7 @@ async function handleApi(req, res, url) {
       if (satelliteRecords.size > 1000) satelliteRecords.delete(satelliteRecords.keys().next().value);
       return json(res, 201, record);
     } catch (error) {
-      return json(res, 400, { error: error.message });
+      return json(res, error.status || 400, { error: error.message });
     }
   }
   if (req.method === "GET" && url.pathname === "/api/oceanlens/ai") {
@@ -1414,8 +1427,7 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === "POST" && url.pathname === "/api/live/sync") {
-    const [noaaNdbc, ioosGliders] = await Promise.all([syncNdbc(), syncIoos()]);
-    return json(res, 200, { noaaNdbc, ioosGliders, ooi: ooiSync });
+    return json(res, 200, await refreshLiveFeeds());
   }
   if (req.method === "GET" && url.pathname === "/api/depth-profile") {
     const latitude = Math.max(-90, Math.min(90, Number(url.searchParams.get("lat")) || 0));
@@ -1472,34 +1484,41 @@ const mimeTypes = {
   ".svg": "image/svg+xml"
 };
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-  if (url.pathname.startsWith("/api/")) return handleApi(req, res, url);
-
-  const requested = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-  const filePath = normalize(join(publicDir, requested));
-  if (!filePath.startsWith(publicDir)) {
-    res.writeHead(403);
-    return res.end("Forbidden");
-  }
+export const server = http.createServer(async (req, res) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   try {
+    // A fixed base prevents an untrusted Host header from controlling URL parsing.
+    if (!req.url?.startsWith("/") || req.url.startsWith("//")) throw new HttpError(400, "Invalid request target");
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.setHeader("Allow", "GET, HEAD");
+      throw new HttpError(405, "Method not allowed");
+    }
+    const filePath = publicFilePath(publicDir, url.pathname);
     const content = await readFile(filePath);
     res.writeHead(200, { "Content-Type": mimeTypes[extname(filePath)] || "application/octet-stream" });
-    res.end(content);
-  } catch {
-    res.writeHead(404);
-    res.end("Not found");
+    res.end(req.method === "HEAD" ? undefined : content);
+  } catch (error) {
+    if (res.destroyed || res.writableEnded) return;
+    const status = error.status || (error.code === "ENOENT" || error.code === "EISDIR" ? 404 : 500);
+    json(res, status, { error: status === 500 ? "Internal server error" : error.message });
   }
 });
 
-const port = Number(process.env.PORT) || 3000;
-const [initialNdbcStatus, initialIoosStatus] = await Promise.all([syncNdbc(), syncIoos()]);
-server.listen(port, () => {
-  console.log(`OceanLens AI is running at http://localhost:${port}`);
-  console.log(`NOAA NDBC feed: ${initialNdbcStatus.status} (${initialNdbcStatus.stationCount} stations)`);
-  console.log(`IOOS Glider feed: ${initialIoosStatus.status} (${initialIoosStatus.datasetCount} datasets, ${initialIoosStatus.observationCount} observations)`);
-  console.log("OOI direct M2M: credentials required; OOI gliders are relayed through IOOS");
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const port = Number(process.env.PORT) || 3000;
+  const [initialNdbcStatus, initialIoosStatus] = await Promise.all([syncNdbc(), syncIoos()]);
+  server.listen(port, () => {
+    console.log(`OceanLens AI is running at http://localhost:${port}`);
+    console.log(`NOAA NDBC feed: ${initialNdbcStatus.status} (${initialNdbcStatus.stationCount} stations)`);
+    console.log(`IOOS Glider feed: ${initialIoosStatus.status} (${initialIoosStatus.datasetCount} datasets, ${initialIoosStatus.observationCount} observations)`);
+    console.log("OOI direct M2M: credentials required; OOI gliders are relayed through IOOS");
+  });
 
-setInterval(syncNdbc, 10 * 60_000).unref();
-setInterval(syncIoos, 15 * 60_000).unref();
+  setInterval(syncNdbc, 10 * 60_000).unref();
+  setInterval(syncIoos, 15 * 60_000).unref();
+
+}
