@@ -14,3 +14,7 @@ services:
         value: production
       - key: OCEANLENS_INGEST_TOKEN
         generateValue: true
+      - key: OCEANLENS_PQ_SEED
+        generateValue: true
+      - key: NODE_VERSION
+        value: '24'
