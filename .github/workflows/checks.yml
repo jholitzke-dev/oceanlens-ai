@@ -15,6 +15,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
+      - run: python -m pip install -r device/requirements.txt
+      - run: python -m py_compile device/submit.py
       - run: npm run check
       - run: npm test

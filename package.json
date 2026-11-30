@@ -6,10 +6,13 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "check": "node --check server.mjs && node --check security.mjs && node --check public/app.js && node --check public/html.js",
+    "check": "node --check server.mjs && node --check security.mjs && node --check encrypted-ingestion.mjs && node --check public/app.js && node --check public/html.js",
     "test": "node --test"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=24.13 <25"
+  },
+  "dependencies": {
+    "hpke": "1.1.10"
   }
 }

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { HttpError, requireIngestToken, readJsonBody, validateObservation, publicFilePath } from "./security.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { encryptedIngestion } from "./encrypted-ingestion.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const publicDir = join(root, "public");
@@ -1246,6 +1247,26 @@ function getOverview() {
 }
 
 async function handleApi(req, res, url) {
+  if (req.method === "GET" && url.pathname === "/api/device-encryption-key") {
+    res.setHeader("Cache-Control", "no-store");
+    return json(res, 200, (await encryptedIngestion()).descriptor);
+  }
+  if (req.method === "POST" && url.pathname === "/api/oceanlens/encrypted") {
+    const receiver = await encryptedIngestion();
+    const message = await receiver.open(await readJsonBody(req));
+    if (message.target === "sensors") upsertSensorRecord(canonicalSensorRecord(message.observation));
+    else {
+      const record = canonicalSatelliteRecord(message.observation);
+      satelliteRecords.set(record.record_id, record);
+      if (satelliteRecords.size > 1000) satelliteRecords.delete(satelliteRecords.keys().next().value);
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return json(res, 201, { accepted: true, message_id: message.message_id });
+  }
+  if (req.method === "POST" && ["/api/oceanlens/sensors", "/api/oceanlens/satellites"].includes(url.pathname)
+      && process.env.OCEANLENS_REQUIRE_ENCRYPTED_INGEST === "true") {
+    return json(res, 426, { error: "Encrypted submissions are required" });
+  }
   if (req.method === "GET" && url.pathname === "/api/health") {
     return json(res, 200, {
       status: "ok",
